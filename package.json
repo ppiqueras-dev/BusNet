@@ -1,0 +1,15 @@
+{
+  "name": "busnet",
+  "version": "1.0.0",
+  "description": "Transporte público en tiempo real",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node --env-file=.env server.js",
+    "test": "node --env-file=.env --test"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "mysql2": "^3.27.0"
+  }
+}
