@@ -53,6 +53,7 @@ CREATE TABLE LINEA_PARADA (
 CREATE TABLE VEHICULO (
     id_vehiculo INT AUTO_INCREMENT PRIMARY KEY,
     id_linea INT NOT NULL,
+    sentido TINYINT UNSIGNED NOT NULL, -- 0 = ida, 1 = vuelta, como en LINEA_PARADA
     latitud DECIMAL(9,6) NOT NULL,
     longitud DECIMAL(9,6) NOT NULL,
     ocupacion TINYINT UNSIGNED NULL CHECK (ocupacion <= 100), -- %; NULL = desconocida
