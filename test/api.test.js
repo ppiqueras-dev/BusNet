@@ -3,10 +3,13 @@
 // Zona distinta de UTC: en un equipo en UTC, las fechas saldrían bien aunque el pool no usara UTC
 process.env.TZ = 'America/New_York';
 
-const { test, before, after } = require('node:test');
+const { test, before, after, mock } = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const app = require('../server');
 const pool = require('../server/db');
+const correo = require('../server/correo');
+const { cifrar } = require('../server/contrasenas');
 
 const TIPOS = ['metro', 'bus', 'cercanías', 'tranvía'];
 let servidor;
@@ -23,9 +26,10 @@ after(async () => {
     await pool.end();
 });
 
-async function pedir(ruta) {
-    const respuesta = await fetch(url + ruta);
-    return { estado: respuesta.status, datos: await respuesta.json() };
+async function pedir(ruta, opciones) {
+    const respuesta = await fetch(url + ruta, opciones);
+    const galleta = respuesta.headers.get('set-cookie')?.split(';')[0];
+    return { estado: respuesta.status, datos: await respuesta.json(), ...(galleta && { galleta }) };
 }
 
 function comprobarError(respuesta, estado) {
@@ -65,7 +69,8 @@ test('lineas: campos del contrato y tildes', async () => {
         codigo: 'FC1',
         nombre: 'Línea ficticia de cercanías',
         tipo: 'cercanías',
-        operador: 'Trenes Ficticios'
+        operador: 'Trenes Ficticios',
+        incidencias: 0
     });
 });
 
@@ -101,7 +106,7 @@ test('vehiculos: campos del contrato, sentido, coordenadas numéricas y ocupaci�
     assert.ok(ultima_actualizacion);
     assert.deepEqual(desconocida, {
         id_vehiculo: 3, id_linea: 3, codigo_linea: 'FC1', tipo: 'cercanías', sentido: 0,
-        latitud: 40.40525, longitud: -3.705125, ocupacion: null, estado: 'a tiempo', retraso_min: 0
+        latitud: 40.4025, longitud: -3.720125, ocupacion: null, estado: 'a tiempo', retraso_min: 0
     });
     assert.equal(datos.find((vehiculo) => vehiculo.id_vehiculo === 4).ocupacion, 0); // vacío no es desconocido
     assert.equal(datos.find((vehiculo) => vehiculo.id_vehiculo === 1).sentido, 1);
@@ -114,6 +119,192 @@ test('vehiculos: ultima_actualizacion es el DATETIME guardado, leído como UTC',
     );
     const { datos } = await pedir('/api/vehiculos');
     assert.deepEqual(datos.map((vehiculo) => vehiculo.ultima_actualizacion), filas.map((fila) => fila.fecha));
+});
+
+const CUENTA = { nombre: 'Ana', email: 'ana@busnet.invalid', contrasena: 'Segura-123', fecha_nacimiento: '2000-02-29' };
+
+function enviar(ruta, cuerpo, galleta = '', method = 'POST') {
+    return pedir(ruta, {
+        method,
+        headers: { 'Content-Type': 'application/json', Cookie: galleta },
+        body: typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo)
+    });
+}
+const reportar = (linea, cuerpo, galleta) => enviar(`/api/lineas/${linea}/incidencias`, cuerpo, galleta);
+
+// Ejecuta las consultas en una transacción que se deshace y guarda los correos en vez de enviarlos
+let correos;
+async function sinDejarRastro(prueba) {
+    correos = [];
+    const conexion = await pool.getConnection();
+    await conexion.beginTransaction();
+    const execute = mock.method(pool, 'execute', (...args) => conexion.execute(...args));
+    const envio = mock.method(correo, 'enviar', async (para, asunto, texto) => { correos.push({ para, asunto, texto }); });
+    try {
+        await prueba(conexion);
+    } finally {
+        execute.mock.restore();
+        envio.mock.restore();
+        await conexion.rollback();
+        conexion.release();
+    }
+}
+
+const huella = (token) => crypto.createHash('sha256').update(token).digest('hex');
+const tokenDelCorreo = () => correos.at(-1).texto.match(/#verificar=([0-9a-f]{64})/)[1];
+
+// Recorre el registro completo y devuelve la cookie de la sesión
+async function crearCuenta(cambios = {}) {
+    const cuenta = { ...CUENTA, ...cambios };
+    assert.equal((await enviar('/api/registro', cuenta)).estado, 202);
+    assert.equal((await enviar('/api/verificacion', { token: tokenDelCorreo() })).estado, 201);
+    const { estado, galleta } = await enviar('/api/sesion', cuenta);
+    assert.equal(estado, 201);
+    return galleta;
+}
+
+test('incidencias: se publican las validadas', async () => {
+    const { estado, datos } = await pedir('/api/lineas/2/incidencias');
+    assert.equal(estado, 200);
+    assert.deepEqual(datos.map((i) => [i.origen, i.tipo]), [['operador', 'retraso']]);
+});
+
+test('incidencias: un reporte se guarda pendiente, en UTC, y no se publica', async () => {
+    await sinDejarRastro(async (conexion) => {
+        const galleta = await crearCuenta();
+        const { estado, datos } = await reportar(1, { tipo: 'avería', descripcion: "  Puerta rota'); -- ñ  " }, galleta);
+        assert.equal(estado, 201);
+        assert.equal(datos.estado, 'pendiente');
+
+        const [[fila]] = await conexion.execute(
+            'SELECT id_linea, id_usuario, origen, tipo, descripcion, estado, fecha_hora FROM INCIDENCIA WHERE id_incidencia = ?',
+            [datos.id_incidencia]
+        );
+        const { fecha_hora, id_usuario, ...resto } = fila;
+        assert.ok(id_usuario);
+        assert.deepEqual({ ...resto }, {
+            id_linea: 1, origen: 'usuario', tipo: 'avería',
+            descripcion: "Puerta rota'); -- ñ", estado: 'pendiente'
+        });
+        assert.ok(Math.abs(Date.now() - fecha_hora) < 60000);
+        assert.deepEqual((await pedir('/api/lineas/1/incidencias')).datos, []);
+
+        // El historial es solo de su autor
+        const historial = (await pedir('/api/mis-incidencias', { headers: { Cookie: galleta } })).datos;
+        assert.deepEqual(historial.map((i) => [i.id_incidencia, i.codigo_linea, i.estado]), [[datos.id_incidencia, 'FM1', 'pendiente']]);
+        const otra = await crearCuenta({ email: 'otra@busnet.invalid' });
+        assert.deepEqual((await pedir('/api/mis-incidencias', { headers: { Cookie: otra } })).datos, []);
+    });
+});
+
+test('incidencias: un visitante no puede reportar ni ver un historial', async () => {
+    comprobarError(await reportar(1, { tipo: 'otro' }), 401);
+    comprobarError(await reportar(1, { tipo: 'otro' }, `sesion=${'a'.repeat(64)}`), 401);
+    comprobarError(await pedir('/api/mis-incidencias'), 401);
+});
+
+test('registro: no se puede entrar hasta confirmar el correo, y el enlace sirve una vez', async () => {
+    await sinDejarRastro(async (conexion) => {
+        assert.equal((await enviar('/api/registro', { ...CUENTA, email: ' Ana@BusNet.invalid ', rol: 'administrador' })).estado, 202);
+        assert.equal(correos[0].para, CUENTA.email);
+        comprobarError(await enviar('/api/sesion', CUENTA), 401);
+
+        const token = tokenDelCorreo();
+        comprobarError(await enviar('/api/verificacion', { token: 'a'.repeat(64) }), 400);
+        assert.equal((await enviar('/api/verificacion', { token })).estado, 201);
+        comprobarError(await enviar('/api/verificacion', { token }), 409);
+
+        const [[fila]] = await conexion.execute('SELECT rol, contrasena_hash FROM USUARIO WHERE email = ?', [CUENTA.email]);
+        assert.equal(fila.rol, 'usuario');
+        assert.ok(!fila.contrasena_hash.includes(CUENTA.contrasena));
+
+        comprobarError(await enviar('/api/sesion', { ...CUENTA, contrasena: 'Segura-124' }), 401);
+        const { galleta } = await enviar('/api/sesion', CUENTA);
+        const sesion = () => pedir('/api/sesion', { headers: { Cookie: galleta } });
+        assert.deepEqual((await sesion()).datos.usuario, { nombre: 'Ana', email: CUENTA.email });
+
+        // Repetir el correo no revela que existe ni cambia la cuenta; repetir el nombre está permitido
+        assert.equal((await enviar('/api/registro', CUENTA)).estado, 202);
+        assert.match(correos.at(-1).asunto, /Ya tienes una cuenta/);
+        assert.doesNotMatch(correos.at(-1).texto, /verificar=/);
+        await crearCuenta({ email: 'otra-ana@busnet.invalid' });
+
+        // Cerrar la sesión la invalida también en el servidor
+
+        const cerrar = await crearCuenta({ email: 'tercera@busnet.invalid' });
+        await pedir('/api/sesion', { method: 'DELETE', headers: { Cookie: cerrar } });
+        comprobarError(await pedir('/api/mis-incidencias', { headers: { Cookie: cerrar } }), 401);
+    });
+});
+
+test('registro: un enlace caducado no sirve', async () => {
+    await sinDejarRastro(async (conexion) => {
+        const token = 'b'.repeat(64);
+        await conexion.execute(
+            `INSERT INTO REGISTRO_PENDIENTE VALUES (?, 'Ana', ?, 'x', '2000-01-01', UTC_TIMESTAMP() - INTERVAL 1 MINUTE)`,
+            [huella(token), CUENTA.email]
+        );
+        comprobarError(await enviar('/api/verificacion', { token }), 400);
+    });
+});
+
+test('registro: como mucho 3 correos por hora a la misma dirección, y si falla el envío se avisa', async () => {
+    await sinDejarRastro(async () => {
+        correo.enviar.mock.mockImplementationOnce(async () => { throw new Error('SMTP caído (simulado)'); });
+        const consola = mock.method(console, 'error', () => {});
+        comprobarError(await enviar('/api/registro', CUENTA), 502);
+        consola.mock.restore();
+        for (let i = 0; i < 3; i++) assert.equal((await enviar('/api/registro', CUENTA)).estado, 202);
+        comprobarError(await enviar('/api/registro', CUENTA), 429);
+        assert.equal(correos.length, 3);
+    });
+});
+
+for (const [caso, cambios] of [
+    ['nombre en blanco', { nombre: '   ' }],
+    ['correo mal escrito', { email: 'ana@' }],
+    ['dos correos', { email: 'ana@busnet.invalid,otra@busnet.invalid' }],
+    ['contraseña corta', { contrasena: 'Aa-4567' }],
+    ['contraseña sin mayúscula', { contrasena: 'segura-123' }],
+    ['contraseña sin minúscula', { contrasena: 'SEGURA-123' }],
+    ['contraseña sin número', { contrasena: 'Segura-abc' }],
+    ['contraseña sin carácter especial', { contrasena: 'Segura1234' }],
+    ['fecha que no existe', { fecha_nacimiento: '2001-02-29' }],
+    ['fecha futura', { fecha_nacimiento: '2999-01-01' }],
+    ['campo que no es texto', { nombre: 5 }]
+]) {
+    test(`registro: ${caso} da 400`, async () => {
+        comprobarError(await enviar('/api/registro', { ...CUENTA, ...cambios }), 400);
+    });
+}
+
+test('incidencias: los reportes incorrectos dan error', async () => {
+    await sinDejarRastro(async () => {
+        const galleta = await crearCuenta(); // una para todos, por el límite de intentos
+        for (const [linea, cuerpo, estado] of [
+            [1, { tipo: 'robo' }, 400],
+            [1, {}, 400],
+            [1, { tipo: 'otro', descripcion: 5 }, 400],
+            [1, { tipo: 'otro', descripcion: 'a'.repeat(501) }, 400],
+            [1, '{', 400],
+            [999999, { tipo: 'otro' }, 404]
+        ]) {
+            comprobarError(await reportar(linea, cuerpo, galleta), estado);
+        }
+    });
+});
+
+test('sesion: una cuenta bloqueada no puede entrar ni seguir dentro', async () => {
+    await sinDejarRastro(async (conexion) => {
+        const token = 'c'.repeat(64);
+        const [{ insertId }] = await conexion.execute(
+            'INSERT INTO USUARIO (nombre, email, contrasena_hash, fecha_nacimiento, bloqueado) VALUES (?, ?, ?, ?, TRUE)',
+            [CUENTA.nombre, CUENTA.email, await cifrar(CUENTA.contrasena), CUENTA.fecha_nacimiento]
+        );
+        await conexion.execute('INSERT INTO SESION VALUES (?, ?, UTC_TIMESTAMP() + INTERVAL 1 DAY)', [huella(token), insertId]);
+        comprobarError(await enviar('/api/sesion', CUENTA), 403);
+        comprobarError(await pedir('/api/mis-incidencias', { headers: { Cookie: `sesion=${token}` } }), 401);
+    });
 });
 
 test('una ruta de la API que no existe da 404 en JSON', async () => {

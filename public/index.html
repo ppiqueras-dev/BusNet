@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BusNet: transporte público en tiempo real</title>
+    <link rel="icon" type="image/png" href="/img/favicon.png">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@2.0.0-beta.6/dist/leaflet.css"
+        integrity="sha256-WdbqLCPNz8wdI4pj0sgfro615mrVokisx2mybHOChVA=" crossorigin="anonymous">
+    <script type="importmap">
+    {
+        "imports": {
+            "leaflet": "https://cdn.jsdelivr.net/npm/leaflet@2.0.0-beta.6/dist/leaflet.js"
+        },
+        "integrity": {
+            "https://cdn.jsdelivr.net/npm/leaflet@2.0.0-beta.6/dist/leaflet.js": "sha256-RqF/E7qF7DYVATBN4l6jjpURKgUVQGkFS9SAjMj1DD8="
+        }
+    }
+    </script>
+    <link rel="stylesheet" href="/style/style.css">
+    <script type="module" src="/js/index.js"></script>
+</head>
+
+<body>
+    <div id="map" role="region" aria-label="Mapa de líneas y vehículos"></div>
+
+    <main id="panel">
+        <header>
+            <img src="/img/favicon.png" alt="" width="44" height="44">
+            <h1>BusNet</h1>
+            <button type="button" id="entrar" hidden>Entrar</button>
+            <button type="button" id="salir" hidden>Salir</button>
+        </header>
+
+        <nav id="pestanas" aria-label="Secciones" hidden>
+            <button type="button" data-vista="lineas" aria-current="page">Líneas</button>
+            <button type="button" data-vista="incidencias">Incidencias</button>
+            <button type="button" data-vista="beneficios">Beneficios</button>
+        </nav>
+
+        <p id="aviso" role="status">Cargando líneas…</p>
+
+        <section id="vista-lineas" aria-label="Líneas">
+            <div id="filtros" role="group" aria-label="Filtrar por tipo de transporte">
+                <button type="button" data-tipo="" aria-pressed="true">Todas</button>
+                <button type="button" data-tipo="metro" aria-pressed="false">Metro</button>
+                <button type="button" data-tipo="bus" aria-pressed="false">Bus</button>
+                <button type="button" data-tipo="cercanías" aria-pressed="false">Cercanías</button>
+                <button type="button" data-tipo="tranvía" aria-pressed="false">Tranvía</button>
+            </div>
+            <ul id="lista"></ul>
+        </section>
+
+        <section id="vista-detalle" aria-labelledby="detalle-nombre" hidden>
+            <button type="button" id="volver">← Todas las líneas</button>
+            <div class="titular">
+                <span id="detalle-placa" class="placa"></span>
+                <div>
+                    <h2 id="detalle-nombre" tabindex="-1"></h2>
+                    <p id="detalle-operador"></p>
+                </div>
+            </div>
+            <div id="detalle-vehiculos"></div>
+            <h3>Incidencias</h3>
+            <div id="detalle-incidencias"></div>
+            <h3>Recorrido</h3>
+            <ol id="detalle-paradas"></ol>
+            <div class="accion">
+                <button type="button" id="abrir-reporte" class="principal">Reportar incidencia</button>
+            </div>
+        </section>
+
+        <section id="vista-incidencias" aria-labelledby="titulo-incidencias" hidden>
+            <h2 id="titulo-incidencias">Tus incidencias</h2>
+            <div id="historial"></div>
+        </section>
+
+        <section id="vista-beneficios" aria-labelledby="titulo-beneficios" hidden>
+            <h2 id="titulo-beneficios">Beneficios</h2>
+            <p class="vacio">Todavía no hay beneficios disponibles.</p>
+        </section>
+    </main>
+
+    <dialog id="cuenta" aria-labelledby="cuenta-titulo">
+        <h2 id="cuenta-titulo" tabindex="-1"></h2>
+        <p id="cuenta-mensaje" role="status"></p>
+
+        <form id="form-entrar">
+            <label for="entrar-email">Correo</label>
+            <input id="entrar-email" name="email" type="email" autocomplete="username" required>
+            <label for="entrar-contrasena">Contraseña</label>
+            <input id="entrar-contrasena" name="contrasena" type="password" autocomplete="current-password" maxlength="128" required>
+            <p class="error" role="alert"></p>
+            <div class="botones">
+                <button type="button" class="cerrar">Cancelar</button>
+                <button type="submit" class="principal">Entrar</button>
+            </div>
+            <p class="cambiar">¿No tienes cuenta? <button type="button" data-modo="registro">Regístrate</button></p>
+        </form>
+
+        <form id="form-registro">
+            <label for="registro-nombre">Nombre</label>
+            <input id="registro-nombre" name="nombre" autocomplete="name" maxlength="100" required>
+            <label for="registro-email">Correo</label>
+            <input id="registro-email" name="email" type="email" autocomplete="username" maxlength="254" required>
+            <label for="registro-fecha">Fecha de nacimiento</label>
+            <input id="registro-fecha" name="fecha_nacimiento" type="date" autocomplete="bday" min="1900-01-01" required>
+            <label for="registro-contrasena">Contraseña</label>
+            <input id="registro-contrasena" name="contrasena" type="password" autocomplete="new-password" maxlength="128"
+                aria-describedby="requisitos" required>
+            <ul id="requisitos">
+                <li data-regla="largo">8 caracteres</li>
+                <li data-regla="mayuscula">Una mayúscula</li>
+                <li data-regla="minuscula">Una minúscula</li>
+                <li data-regla="numero">Un número</li>
+                <li data-regla="especial">Un carácter especial</li>
+            </ul>
+            <p class="error" role="alert"></p>
+            <div class="botones">
+                <button type="button" class="cerrar">Cancelar</button>
+                <button type="submit" class="principal">Crear cuenta</button>
+            </div>
+            <p class="cambiar">¿Ya tienes cuenta? <button type="button" data-modo="entrar">Entra</button></p>
+        </form>
+
+        <button type="button" id="cuenta-entendido" class="cerrar principal">Entendido</button>
+    </dialog>
+
+    <dialog id="reporte" aria-labelledby="reporte-titulo">
+        <form id="reporte-formulario">
+            <h2 id="reporte-titulo"></h2>
+            <fieldset>
+                <legend>¿Qué ocurre?</legend>
+                <label><input type="radio" name="tipo" value="retraso" required> Retraso</label>
+                <label><input type="radio" name="tipo" value="avería"> Avería</label>
+                <label><input type="radio" name="tipo" value="aglomeración"> Aglomeración</label>
+                <label><input type="radio" name="tipo" value="otro"> Otro problema</label>
+            </fieldset>
+            <label for="descripcion">Cuéntanos más (opcional)</label>
+            <textarea id="descripcion" name="descripcion" rows="3" maxlength="500"></textarea>
+            <p id="reporte-error" role="alert"></p>
+            <div class="botones">
+                <button type="button" class="cerrar">Cancelar</button>
+                <button type="submit" class="principal">Enviar reporte</button>
+            </div>
+        </form>
+        <div id="reporte-enviado" hidden>
+            <h2 tabindex="-1">Reporte enviado</h2>
+            <p id="reporte-resumen"></p>
+            <button type="button" class="cerrar principal">Entendido</button>
+        </div>
+    </dialog>
+</body>
+
+</html>

@@ -16,6 +16,25 @@ CREATE TABLE USUARIO (
     fecha_registro DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Registros sin confirmar: pasan a USUARIO cuando se abre el enlace del correo,
+-- así que toda cuenta de USUARIO tiene el correo verificado
+CREATE TABLE REGISTRO_PENDIENTE (
+    token_hash CHAR(64) PRIMARY KEY, -- SHA-256 del token; el token solo va en el correo
+    nombre VARCHAR(100) NOT NULL,
+    email VARCHAR(255) NOT NULL,
+    contrasena_hash VARCHAR(255) NOT NULL,
+    fecha_nacimiento DATE NOT NULL,
+    caduca DATETIME NOT NULL,
+    INDEX (email)
+);
+
+CREATE TABLE SESION (
+    token_hash CHAR(64) PRIMARY KEY, -- SHA-256 del token; el token solo va en la cookie
+    id_usuario INT NOT NULL,
+    caduca DATETIME NOT NULL,
+    FOREIGN KEY (id_usuario) REFERENCES USUARIO(id_usuario) ON DELETE CASCADE
+);
+
 CREATE TABLE OPERADOR (
     id_operador INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
