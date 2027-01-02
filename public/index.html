@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BusNet</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<header>
+    <h1>BusNet</h1>
+    <p>¿A dónde quieres ir?</p>
+</header>
+
+<main>
+    <section aria-labelledby="titulo-llegadas">
+        <h2 id="titulo-llegadas">Llegadas en tiempo real (EMT)</h2>
+        <form id="form-parada">
+            <label for="codigo-parada">Número de parada</label>
+            <input id="codigo-parada" name="codigo" type="text" inputmode="numeric"
+                   pattern="[0-9]{1,6}" placeholder="Ej.: 72" required>
+            <button type="submit">Consultar</button>
+        </form>
+        <p id="estado-llegadas" role="status"></p>
+        <ul id="lista-llegadas"></ul>
+    </section>
+
+    <section aria-labelledby="titulo-lineas">
+        <h2 id="titulo-lineas">Transportes</h2>
+        <table>
+            <thead>
+            <tr>
+                <th scope="col">Número</th>
+                <th scope="col">Destino</th>
+                <th scope="col">Tipo</th>
+                <th scope="col">Operador</th>
+            </tr>
+            </thead>
+            <tbody id="tabla-lineas">
+            <tr><td colspan="4">Cargando…</td></tr>
+            </tbody>
+        </table>
+    </section>
+</main>
+
+<footer>
+    <p>Datos: EMT Madrid y Consorcio Regional de Transportes de Madrid.</p>
+</footer>
+
+<script src="js/main.js" type="module"></script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+:root {
+    --color-principal: #1a5fb4;
+    --color-texto: #1f2328;
+    --color-suave: #5c6370;
+    --color-borde: #d0d7de;
+    --color-fondo: #ffffff;
+    --radio: 8px;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--color-texto);
+    background: var(--color-fondo);
+    line-height: 1.5;
+}
+
+header, main, footer {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 0 16px;
+}
+
+h1 {
+    color: var(--color-principal);
+    margin-bottom: 0;
+}
+
+section {
+    margin: 32px 0;
+}
+
+form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+label {
+    width: 100%;
+    font-weight: 600;
+}
+
+input {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    font-size: 1rem;
+    border: 1px solid var(--color-borde);
+    border-radius: var(--radio);
+}
+
+button {
+    padding: 10px 16px;
+    font-size: 1rem;
+    font-weight: 600;
+    color: #fff;
+    background: var(--color-principal);
+    border: none;
+    border-radius: var(--radio);
+    cursor: pointer;
+}
+
+button:focus-visible, input:focus-visible {
+    outline: 3px solid var(--color-principal);
+    outline-offset: 2px;
+}
+
+#lista-llegadas {
+    list-style: none;
+    padding: 0;
+}
+
+#lista-llegadas li {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-borde);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+th, td {
+    text-align: left;
+    padding: 10px 8px;
+    border-bottom: 1px solid var(--color-borde);
+}
+
+#estado-llegadas, footer {
+    color: var(--color-suave);
+}

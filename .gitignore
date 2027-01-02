@@ -1,0 +1,8 @@
+# Local secrets such as database credentials: never commit these
+.env
+
+# Installed npm packages: recreated from package.json with `npm install`
+node_modules/
+
+# Ajustes locales de WebStorm
+.idea/

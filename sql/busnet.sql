@@ -19,9 +19,7 @@ CREATE TABLE USUARIO (
 CREATE TABLE OPERADOR (
     id_operador INT AUTO_INCREMENT PRIMARY KEY,
     nombre VARCHAR(100) NOT NULL,
-    url_api VARCHAR(255) NOT NULL
-
-
+    url_api VARCHAR(255) NULL -- NULL si el operador no tiene API pública (Metro, interurbanos)
 );
 
 CREATE TABLE LINEA (
@@ -30,14 +28,19 @@ CREATE TABLE LINEA (
     codigo VARCHAR(20) NOT NULL,
     nombre VARCHAR(150) NOT NULL,
     tipo ENUM('metro', 'bus', 'cercanías', 'tranvía') NOT NULL,
+    UNIQUE (id_operador, codigo), -- el código de línea solo es único dentro de cada operador
     FOREIGN KEY (id_operador) REFERENCES OPERADOR(id_operador)
 );
 
 CREATE TABLE PARADA (
     id_parada INT AUTO_INCREMENT PRIMARY KEY,
+    id_operador INT NOT NULL,
+    codigo_operador VARCHAR(20) NOT NULL, -- número de parada del operador (el que pide la API de la EMT)
     nombre VARCHAR(150) NOT NULL,
     latitud DECIMAL(9,6) NOT NULL,
-    longitud DECIMAL(9,6) NOT NULL
+    longitud DECIMAL(9,6) NOT NULL,
+    UNIQUE (id_operador, codigo_operador),
+    FOREIGN KEY (id_operador) REFERENCES OPERADOR(id_operador)
 );
 
 CREATE TABLE LINEA_PARADA (
